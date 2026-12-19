@@ -86,7 +86,7 @@ def handle_image_message(event):
     - location (違規地點)
     """
     response = gemini_client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=[image, prompt],
         config=types.GenerateContentConfig(response_mime_type="application/json")
     )
