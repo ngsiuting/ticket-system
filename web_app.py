@@ -1,4 +1,38 @@
-# ... existing code ...
+import subprocess
+import streamlit as st
+import pandas as pd
+import gspread
+from google.oauth2.service_account import Credentials
+from datetime import datetime
+import os
+from docxtpl import DocxTemplate
+
+st.set_page_config(page_title="罰單轉責派工系統", layout="wide")
+
+GOOGLE_SHEET_NAME = "罰單轉責管理總表"
+
+@st.cache_resource
+def get_sheet():
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive"
+    ]
+    # 優先讀取 Streamlit Cloud 的 Secrets（雲端版）
+    if "gcp_service_account" in st.secrets:
+        creds = Credentials.from_service_account_info(
+            st.secrets["gcp_service_account"], scopes=scopes
+        )
+    else:
+        # 若在自己電腦本機測試，則讀取 credentials.json
+        creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
+        
+    client = gspread.authorize(creds)
+    return client.open(GOOGLE_SHEET_NAME).sheet1
+
+def load_data():
+    sheet = get_sheet()
+    records = sheet.get_all_records()
+    df = pd.DataFrame(records)
     if not df.empty:
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
