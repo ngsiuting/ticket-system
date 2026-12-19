@@ -317,6 +317,7 @@ def render_case_card(row, sheet, section_prefix):
 
 # ==================== 側邊欄 ====================
 st.sidebar.title("👤 專員操作")
+current_user = st.sidebar.selectbox("目前操作專員", STAFF_LIST, key="sidebar_current_user")
 if st.sidebar.button("🔄 重新整理最新資料"):
     st.rerun()
 
