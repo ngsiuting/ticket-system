@@ -31,8 +31,24 @@ def get_sheet():
 
 def load_data():
     sheet = get_sheet()
-    records = sheet.get_all_records()
-    df = pd.DataFrame(records)
+    all_values = sheet.get_all_values()
+    if len(all_values) < 2:
+        return pd.DataFrame()
+    # 自動處理第一列標題：去空白，並避免重複或空白標題導致報錯
+    raw_headers = [str(h).strip() for h in all_values[0]]
+    headers = []
+    seen = {}
+    for i, h in enumerate(raw_headers):
+        name = h if h else f"未命名_{i+1}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name}_{seen[name]}"
+        else:
+            seen[name] = 1
+        headers.append(name)
+    # 補齊每列長度，避免有些儲存格後面是空的
+    rows = [r + [""] * (len(headers) - len(r)) for r in all_values[1:]]
+    df = pd.DataFrame(rows, columns=headers)
     if not df.empty:
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
