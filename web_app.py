@@ -236,22 +236,24 @@ def render_case_card(row, sheet, section_prefix):
         )
         msg_col2.code(customer_msg, language="text")
 
-        # 第二排：寄出備註與寄出時間（左營寄出板橋紅單用）
-        st.markdown("##### 📦 寄出備註（左營寄出板橋紅單 / 寄件單號紀錄）")
-        m1, m2 = st.columns([3, 1.2])
-        mail_note = m1.text_input(
-            "寄出備註",
-            value=str(row["寄出備註"]),
-            placeholder="例如：12/19 郵局掛號寄板橋，單號 1234567890",
-            key=f"{section_prefix}_mail_note_{r}",
-        )
-        mail_time_display = str(row["寄出時間"]) if row["寄出時間"] else "尚未記錄"
-        m2.text_input(
-            "寄出時間",
-            value=mail_time_display,
-            disabled=True,
-            key=f"{section_prefix}_mail_time_show_{r}",
-        )
+        # 第二排：寄出備註與寄出時間（只有選了「已寄出板橋」或已有寄出紀錄時才顯示）
+        mail_note = str(row["寄出備註"])
+        if new_status in ["已寄出板橋", "板橋已收到紅單"] or mail_note or row["寄出時間"]:
+            st.markdown("##### 📦 寄出備註（左營寄出板橋紅單 / 寄件單號紀錄）")
+            m1, m2 = st.columns([3, 1.2])
+            mail_note = m1.text_input(
+                "寄出備註",
+                value=mail_note,
+                placeholder="例如：12/19 郵局掛號寄板橋，單號 1234567890",
+                key=f"{section_prefix}_mail_note_{r}",
+            )
+            mail_time_display = str(row["寄出時間"]) if row["寄出時間"] else "尚未記錄"
+            m2.text_input(
+                "寄出時間",
+                value=mail_time_display,
+                disabled=True,
+                key=f"{section_prefix}_mail_time_show_{r}",
+            )
 
         # 第三排：若需轉責給客人，展開歸責資料填寫
         driver_name = str(row["駕駛人姓名"])
