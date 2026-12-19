@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, date
 import pandas as pd
 import gspread
 import streamlit as st
@@ -76,7 +76,7 @@ def load_data():
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
         # 確保新增的欄位即使在舊資料中尚未存在也不會報錯
-        for col in ["左營取單時間", "寄出備註", "寄出時間"]:
+        for col in ["左營取單時間", "寄出備註", "寄出時間", "到案日"]:
             if col not in df.columns:
                 df[col] = ""
     return df
@@ -86,13 +86,39 @@ def load_data():
 def render_case_card(row, sheet, section_prefix):
     r = int(row["row_idx"])
     pickup_time = row["左營取單時間"] if row["左營取單時間"] else "尚未記錄"
+
+    # 計算到案日與距離到期天數
+    raw_due = str(row["到案日"]).strip()
+    due_date_val = None
+    days_left = None
+    due_badge = "未設定"
+    if raw_due:
+        try:
+            due_date_val = datetime.strptime(raw_due, "%Y-%m-%d").date()
+            days_left = (due_date_val - date.today()).days
+            if days_left < 0:
+                due_badge = f"🔴 {raw_due}（已逾期 {-days_left} 天！）"
+            elif days_left <= 14:
+                due_badge = f"🔴 {raw_due}（剩 {days_left} 天！急件）"
+            else:
+                due_badge = f"{raw_due}（剩 {days_left} 天）"
+        except ValueError:
+            due_badge = raw_due
+
     title = (
         f"【{row['目前進度']}】 {row['來源分店']} ｜ "
         f"專員：{row['負責專員']} ｜ 車號：{row['車號']} ｜ "
-        f"單號：{row['單號']}（左營取單：{pickup_time}）"
+        f"單號：{row['單號']} ｜ 到案日：{due_badge}（左營取單：{pickup_time}）"
     )
 
     with st.expander(title, expanded=True):
+        # 若距離到案日在 14 天內（含逾期），顯示醒目紅色警告橫幅
+        if days_left is not None and days_left <= 14:
+            if days_left < 0:
+                st.error(f"⚠️ **紅單已逾期 {-days_left} 天！**（到案日：{raw_due}），請立即優先處理！")
+            else:
+                st.error(f"⚠️ **紅單即將到期（剩餘 {days_left} 天）！**（到案日：{raw_due}），請於兩週內優先處理！")
+
         # 第一排：可改派專員、紅單狀態、目前進度、是否轉責
         col_s, col_a, col_b, col_c = st.columns(4)
 
@@ -127,6 +153,18 @@ def render_case_card(row, sheet, section_prefix):
             index=TRANSFER_OPTS.index(curr_transfer),
             key=f"{section_prefix}_trans_{r}",
         )
+
+        # 第一排之二：紅單到案日（到期日）
+        d_col1, d_col2 = st.columns([1.5, 2.5])
+        selected_due_date = d_col1.date_input(
+            "📅 紅單到案日（到期日）",
+            value=due_date_val,
+            format="YYYY-MM-DD",
+            key=f"{section_prefix}_due_{r}",
+        )
+        new_due_str = selected_due_date.strftime("%Y-%m-%d") if selected_due_date else ""
+        if days_left is not None and days_left <= 14:
+            d_col2.markdown(f"<br><span style='color:#d93025; font-weight:bold;'>🔴 注意：距離到期僅剩 {days_left} 天（2 週內急件）</span>", unsafe_allow_html=True)
 
         # 第二排：寄出備註與寄出時間（左營寄出板橋紅單用）
         st.markdown("##### 📦 寄出備註（左營寄出板橋紅單 / 寄件單號紀錄）")
@@ -194,6 +232,7 @@ def render_case_card(row, sheet, section_prefix):
                 sheet.update_cell(r, 12, driver_name)   # L欄：駕駛人姓名
                 sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")  # M欄
                 sheet.update_cell(r, 15, mail_note)   # O欄：寄出備註
+                sheet.update_cell(r, 17, new_due_str) # Q欄：到案日
 
                 # 若進度改為「已寄出板橋」：同步把負責門市改為「板橋門市」，並自動壓上寄出時間
                 if new_status == "已寄出板橋":
