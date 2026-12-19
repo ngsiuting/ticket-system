@@ -28,7 +28,7 @@ STATUS_OPTS = [
 ]
 TRANSFER_OPTS = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
 
-# 公司車主名稱與統編對照表（供舊單快選與自動帶出）
+# 公司車主名稱與統編對照表
 COMPANY_TAX_IDS = {
     "": "",
     "赫茲租賃有限公司": "23384513",
@@ -39,6 +39,29 @@ COMPANY_TAX_IDS = {
     "尚允租賃有限公司": "96847510",
     "尚御租賃有限公司": "96776000",
 }
+
+
+def match_company_tax_id(owner_name):
+    """依據車主名稱自動配對統編（支援簡寫或不同尾字，如『尚御國際有限公司』）"""
+    name = str(owner_name or "").strip()
+    if not name:
+        return ""
+    for comp_name, tax_id in COMPANY_TAX_IDS.items():
+        if comp_name and (comp_name in name or comp_name[:4] in name):
+            return tax_id
+    if "尚御" in name:
+        return "96776000"
+    if "尚允" in name:
+        return "96847510"
+    if "尚鼎" in name:
+        return "50850836"
+    if "地然" in name:
+        return "50802877"
+    if "赫日" in name:
+        return "83786580"
+    if "赫茲" in name:
+        return "53900070" if "國際" in name else "23384513"
+    return ""
 
 
 # ==================== Google 試算表連線與讀取 ====================
@@ -176,7 +199,10 @@ def render_case_card(row, sheet, section_prefix):
         )
         new_due_str = selected_due_date.strftime("%Y-%m-%d") if selected_due_date else ""
         if days_left is not None and days_left <= 14:
-            d_col2.markdown(f"<br><span style='color:#d93025; font-weight:bold;'>🔴 注意：距離到期僅剩 {days_left} 天（2 週內急件）</span>", unsafe_allow_html=True)
+            d_col2.markdown(
+                f"<br><span style='color:#d93025; font-weight:bold;'>🔴 注意：距離到期僅剩 {days_left} 天（2 週內急件）</span>",
+                unsafe_allow_html=True,
+            )
 
         # 第二排：寄出備註與寄出時間（左營寄出板橋紅單用）
         st.markdown("##### 📦 寄出備註（左營寄出板橋紅單 / 寄件單號紀錄）")
@@ -199,8 +225,8 @@ def render_case_card(row, sheet, section_prefix):
         driver_name = str(row["駕駛人姓名"])
         driver_id = ""
         driver_phone = ""
-        owner_name = ""
-        owner_id = ""
+        owner_name = str(row.get("車主名稱", "")).strip()
+        owner_id = str(row.get("車主統編", "")).strip() or match_company_tax_id(owner_name)
 
         if new_transfer == "是（需轉責給客人）":
             st.markdown("##### 📝 填寫歸責駕駛人（客人）資料")
@@ -222,8 +248,193 @@ def render_case_card(row, sheet, section_prefix):
             )
 
             o1, o2 = st.columns(2)
-            # 直接從 Google 試算表 R 欄（車主名稱）與 S 欄（車主統編）帶入
-            curr_comp = str(row.get("車主名稱", "")).strip()
-            curr_tax = str(row.get("車主統編", "")).strip()
+            owner_name = o1.text_input(
+                "原被通知人姓名/公司名稱（AI自動帶入，可微調）",
+                value=owner_name,
+                key=f"{section_prefix}_oname_{r}",
+            )
+            # 若試算表 S 欄為空或使用者修改了公司名稱，自動模糊比對統編
+            auto_tax = owner_id if owner_id else match_company_tax_id(owner_name)
+            owner_id = o2.text_input(
+                "原被通知人統編/證號（AI自動配對，可微調）",
+                value=auto_tax,
+                key=f"{section_prefix}_oid_{r}",
+            )
 
-            # 若試算表 S 欄（車主統編）是空的，
+        btn1, btn2 = st.columns([1, 2])
+        if btn1.button("💾 儲存進度與資料", key=f"{section_prefix}_save_{r}"):
+            if new_status == "已寄出板橋":
+                sheet.update_cell(r, 3, "板橋門市")  # C欄：同步更新負責門市
+                if not row["寄出時間"]:
+                    sheet.update_cell(r, 16, datetime.now().strftime("%Y-%m-%d %H:%M"))  # P欄：寄出時間
+            sheet.update_cell(r, 8, new_staff)     # H欄：負責專員
+            sheet.update_cell(r, 9, new_red)       # I欄：是否收到紅單
+            sheet.update_cell(r, 10, new_status)   # J欄：目前進度
+            sheet.update_cell(r, 11, new_transfer) # K欄：是否需轉責
+            sheet.update_cell(r, 12, driver_name)  # L欄：駕駛人姓名
+            sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")  # M欄：證號與電話
+            sheet.update_cell(r, 15, mail_note)    # O欄：寄出備註
+            sheet.update_cell(r, 17, new_due_str)  # Q欄：到案日
+            sheet.update_cell(r, 18, owner_name)   # R欄：車主名稱
+            sheet.update_cell(r, 19, owner_id)     # S欄：車主統編
+            st.success("✅ 已更新至 Google 試算表！")
+            st.rerun()
+
+        if new_transfer == "是（需轉責給客人）":
+            if btn2.button("📄 生成歸責實際駕駛人申請書 (Word)", key=f"{section_prefix}_pdf_{r}", type="primary"):
+                if not os.path.exists("template.docx"):
+                    st.error("找不到 template.docx 範本檔！")
+                else:
+                    now = datetime.now()
+                    apply_date = f"{now.year - 1911} 年 {now.month} 月 {now.day} 日"
+                    doc = DocxTemplate("template.docx")
+                    doc.render(
+                        {
+                            "apply_date": apply_date,
+                            "plate_no": str(row["車號"]),
+                            "ticket_no": str(row["單號"]),
+                            "owner_name": owner_name,
+                            "owner_id": owner_id,
+                            "owner_phone": "07-345-7900",
+                            "driver_name": driver_name,
+                            "driver_id": driver_id,
+                            "driver_phone": driver_phone,
+                        }
+                    )
+                    tmp_docx = f"temp_{row['案件編號']}.docx"
+                    doc.save(tmp_docx)
+                    dl_name = f"歸責申請書_{row['車號']}_{driver_name}.docx"
+                    with open(tmp_docx, "rb") as f:
+                        st.download_button(
+                            label=f"⬇️ 點擊下載 {dl_name}",
+                            data=f.read(),
+                            file_name=dl_name,
+                            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            key=f"{section_prefix}_dl_{r}",
+                        )
+                    os.remove(tmp_docx)
+
+
+# ==================== 側邊欄 ====================
+st.sidebar.title("👤 專員操作")
+if st.sidebar.button("🔄 重新整理最新資料"):
+    st.rerun()
+
+st.title("🚗 多分店罰單轉責派工與追蹤系統")
+
+df = load_data()
+if df.empty:
+    st.info("目前尚無任何罰單資料，請先在 LINE 群組上傳罰單照片。")
+    st.stop()
+
+sheet = get_sheet()
+
+# 五大分頁
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "🟡 待領單區（左營取單）",
+    "🔵 左營處理中",
+    "🟣 板橋處理中",
+    "🟢 已處理案件",
+    "📊 全公司總表查詢",
+])
+
+# ==================== 分頁一：待領單區（左營取單） ====================
+with tab1:
+    pending_df = df[df["負責專員"] == ""]
+    st.write(f"目前共有 **{len(pending_df)}** 張待領罰單")
+    for _, row in pending_df.iterrows():
+        r = int(row["row_idx"])
+        with st.container(border=True):
+            c1, c2, c3, c4 = st.columns([2, 2, 2.5, 2.5])
+            c1.markdown(f"**{row['來源分店']}**\n\n單號：`{row['單號']}`")
+            c2.markdown(f"**車號：`{row['車號']}`**\n\n{row['違規時間']}")
+            c3.markdown(f"地點：{row['違規地點']}\n\n到案日：`{row['到案日'] if row['到案日'] else '未辨識'}`")
+            with c4:
+                sel_staff = st.selectbox("左營取單人員", STAFF_LIST, key=f"claim_staff_{r}")
+                sel_branch = st.selectbox("分派負責門市", BRANCH_LIST, key=f"claim_branch_{r}")
+                if st.button("🙋‍♂️ 取單並分派", key=f"claim_btn_{r}", type="primary"):
+                    pickup_now = datetime.now().strftime("%Y-%m-%d %H:%M")
+                    init_status = "待左營寄出" if sel_branch == "板橋門市" else "處理中"
+                    sheet.update_cell(r, 3, sel_branch)   # C欄：負責門市
+                    sheet.update_cell(r, 8, sel_staff)    # H欄：負責專員
+                    sheet.update_cell(r, 10, init_status) # J欄：目前進度
+                    sheet.update_cell(r, 14, pickup_now)  # N欄：左營取單時間
+                    st.success(f"✅ 已由 {sel_staff} 取單並分派給 {sel_branch}！")
+                    st.rerun()
+
+# ==================== 分頁二：左營處理中 ====================
+with tab2:
+    zuoying_df = df[
+        (df["負責專員"] != "")
+        & (df["目前進度"] != "已處理")
+        & (~df["目前進度"].isin(["已寄出板橋", "板橋已收到紅單"]))
+        & (
+            (df["來源分店"] == "左營門市")
+            | (df["目前進度"] == "待左營寄出")
+        )
+    ]
+
+    # 批次寄出板橋操作區
+    if not zuoying_df.empty:
+        with st.expander("📦 批次寄出板橋（一鍵更新多張紅單）", expanded=False):
+            options_map = {
+                f"{row['車號']} ｜ {row['單號']} ｜ {row['目前進度']} (列{int(row['row_idx'])})": int(row["row_idx"])
+                for _, row in zuoying_df.iterrows()
+            }
+            selected_labels = st.multiselect(
+                "勾選要一起寄出板橋的紅單",
+                options=list(options_map.keys()),
+                key="batch_mail_select",
+            )
+            batch_note = st.text_input(
+                "統一填寫寄出備註",
+                placeholder="例如：12/19 郵局掛號寄板橋，單號 1234567890",
+                key="batch_mail_note",
+            )
+            if st.button("🚀 一鍵批次寄出板橋", type="primary", key="batch_mail_btn"):
+                if not selected_labels:
+                    st.warning("請先勾選至少一張紅單！")
+                else:
+                    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+                    for label in selected_labels:
+                        rr = options_map[label]
+                        sheet.update_cell(rr, 3, "板橋門市")
+                        sheet.update_cell(rr, 10, "已寄出板橋")
+                        if batch_note:
+                            sheet.update_cell(rr, 15, batch_note)
+                        sheet.update_cell(rr, 16, now_str)
+                    st.success(f"✅ 已成功批次寄出 {len(selected_labels)} 張紅單至板橋！")
+                    st.rerun()
+
+    st.write(f"目前共有 **{len(zuoying_df)}** 張左營處理中（含待左營寄出之板橋紅單）")
+    for _, row in zuoying_df.iterrows():
+        render_case_card(row, sheet, "zy")
+
+# ==================== 分頁三：板橋處理中 ====================
+with tab3:
+    banqiao_df = df[
+        (df["負責專員"] != "")
+        & (df["目前進度"] != "已處理")
+        & (
+            (df["目前進度"].isin(["已寄出板橋", "板橋已收到紅單"]))
+            | (
+                (df["來源分店"] == "板橋門市")
+                & (df["目前進度"] != "待左營寄出")
+            )
+        )
+    ]
+    st.write(f"目前共有 **{len(banqiao_df)}** 張板橋處理中案件")
+    for _, row in banqiao_df.iterrows():
+        render_case_card(row, sheet, "bq")
+
+# ==================== 分頁四：已處理案件 ====================
+with tab4:
+    done_df = df[df["目前進度"] == "已處理"]
+    if done_df.empty:
+        st.info("目前尚無已處理案件。")
+    else:
+        st.dataframe(done_df.drop(columns=["row_idx"]), use_container_width=True)
+
+# ==================== 分頁五：全公司總表查詢 ====================
+with tab5:
+    st.dataframe(df.drop(columns=["row_idx"]), use_container_width=True)
