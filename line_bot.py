@@ -22,9 +22,9 @@ from linebot.v3.messaging import (
 from linebot.v3.webhooks import MessageEvent, ImageMessageContent
 
 # ===== 設定區（請填入你的金鑰）=====
-LINE_CHANNEL_ACCESS_TOKEN = "你的_LINE_CHANNEL_ACCESS_TOKEN"
-LINE_CHANNEL_SECRET = "你的_LINE_CHANNEL_SECRET"
-GEMINI_API_KEY = "你的_GEMINI_API_KEY"
+LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
+LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GOOGLE_SHEET_NAME = "罰單轉責管理總表"
 # =================================
 
@@ -35,10 +35,14 @@ gemini_client = genai.Client(api_key=GEMINI_API_KEY)
 
 # 連線 Google Sheets
 scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
-creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
+google_creds_json = os.getenv("GOOGLE_CREDENTIALS_JSON")
+if google_creds_json:
+    creds_dict = json.loads(google_creds_json)
+    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+else:
+    creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
 gs_client = gspread.authorize(creds)
 sheet = gs_client.open(GOOGLE_SHEET_NAME).sheet1
-
 def get_group_name(source):
     """取得傳送照片的群組名稱（當作分店名稱）"""
     if source.type == "group":
