@@ -153,22 +153,16 @@ with tab2:
                             })
                             tmp_docx = f"temp_{row['案件編號']}.docx"
                             doc.save(tmp_docx)
-                            subprocess.run(
-                                ["libreoffice", "--headless", "--convert-to", "pdf", tmp_docx, "--outdir", "."],
-                                check=True
-                            )
-                            tmp_pdf = tmp_docx.replace(".docx", ".pdf")
-                            dl_name = f"歸責申請書_{row['車號']}_{driver_name}.pdf"
-                            with open(tmp_pdf, "rb") as f:
+                            dl_name = f"歸責申請書_{row['車號']}_{driver_name}.docx"
+                            with open(tmp_docx, "rb") as f:
                                 st.download_button(
                                     label=f"⬇️ 點擊下載 {dl_name}",
                                     data=f.read(),
                                     file_name=dl_name,
-                                    mime="application/pdf",
+                                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                     key=f"dl_{r}"
                                 )
                             os.remove(tmp_docx)
-                            os.remove(tmp_pdf)
 
 # ==================== 分頁三：總表查詢 ====================
 with tab3:
