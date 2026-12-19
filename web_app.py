@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import pandas as pd
 import gspread
 import streamlit as st
@@ -111,7 +111,7 @@ def load_data():
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
         # 確保新增的欄位即使在舊資料中尚未存在也不會報錯
-        for col in ["左營取單時間", "寄出備註", "寄出時間", "到案日", "車主名稱", "車主統編"]:
+        for col in ["左營取單時間", "寄出備註", "寄出時間", "到案日", "車主名稱", "車主統編", "罰單金額"]:
             if col not in df.columns:
                 df[col] = ""
     return df
@@ -204,6 +204,37 @@ def render_case_card(row, sheet, section_prefix):
                 unsafe_allow_html=True,
             )
 
+        # 自動生成通知客人訊息（一鍵複製）
+        st.markdown("##### 💬 通知客人訊息（點右上角即可一鍵複製）")
+        msg_col1, msg_col2 = st.columns([1.2, 2.8])
+        fine_amount = msg_col1.text_input(
+            "罰單金額（數字）",
+            value="1200",
+            key=f"{section_prefix}_fine_{r}",
+        )
+        # 計算繳費期限：到案日前 14 天，轉成民國年 YYY/MM/DD
+        if selected_due_date:
+            pay_deadline = selected_due_date - timedelta(days=14)
+            roc_deadline = f"{pay_deadline.year - 1911}/{pay_deadline.strftime('%m/%d')}"
+        else:
+            roc_deadline = "YYY/MM/DD"
+
+        # 帶入車號、違規日期與統編
+        plate_str = str(row.get("車號", "")).strip()
+        vio_time_str = str(row.get("違規時間", "")).strip()
+        owner_name_for_msg = str(row.get("車主名稱", "")).strip()
+        tax_id_for_msg = str(row.get("車主統編", "")).strip() or match_company_tax_id(owner_name_for_msg)
+
+        customer_msg = (
+            f"您好，您有於向本公司承租車輛{plate_str}，有收到您在{vio_time_str}的違規罰單，照片提供給您看。\n\n"
+            f"請於{roc_deadline}前至四大超商完成補單並繳費，若期限內未繳納，此罰單將移轉到您的名下，提醒您記點達6點會被吊銷駕照唷!\n\n"
+            f'於四大超商多功能事務機輸入"車號"及"統編"即可完成補單唷!\n'
+            f"車號：{plate_str}\n"
+            f"統編：{tax_id_for_msg}\n"
+            f"罰單金額：NT${fine_amount}"
+        )
+        msg_col2.code(customer_msg, language="text")
+
         # 第二排：寄出備註與寄出時間（左營寄出板橋紅單用）
         st.markdown("##### 📦 寄出備註（左營寄出板橋紅單 / 寄件單號紀錄）")
         m1, m2 = st.columns([3, 1.2])
@@ -277,6 +308,7 @@ def render_case_card(row, sheet, section_prefix):
             sheet.update_cell(r, 17, new_due_str)  # Q欄：到案日
             sheet.update_cell(r, 18, owner_name)   # R欄：車主名稱
             sheet.update_cell(r, 19, owner_id)     # S欄：車主統編
+            sheet.update_cell(r, 20, msg_amount)   # T欄：罰單金額
             st.success("✅ 已更新至 Google 試算表！")
             st.rerun()
 
@@ -314,35 +346,35 @@ def render_case_card(row, sheet, section_prefix):
                         )
                     os.remove(tmp_docx)
 
+        # ==================== 通知客人訊息（一鍵複製） ====================
+        with st.expander("💬 生成通知客人訊息（AI 自動帶入金額，一鍵複製）", expanded=False):
+            # 計算繳費期限：到案日前 14 天，並換算成民國年 YYY/MM/DD
+            if selected_due_date:
+                pay_deadline = selected_due_date - timedelta(days=14)
+                pay_deadline_str = f"{pay_deadline.year - 1911}/{pay_deadline.strftime('%m/%d')}"
+            else:
+                pay_deadline_str = "YYY/MM/DD"
 
-# ==================== 側邊欄 ====================
-st.sidebar.title("👤 專員操作")
-current_user = st.sidebar.selectbox("目前操作專員", STAFF_LIST, key="sidebar_current_user")
-if st.sidebar.button("🔄 重新整理最新資料"):
-    st.rerun()
+            default_amount = str(row.get("罰單金額", "")).strip() or "1200"
+            msg_amount = st.text_input(
+                "罰單金額（AI 自動帶入，可微調）",
+                value=default_amount,
+                key=f"{section_prefix}_msg_amt_{r}",
+            )
 
-st.title("🚗 多分店罰單轉責派工與追蹤系統")
+            plate_show = str(row.get("車號", "")).strip()
+            vtime_show = str(row.get("違規時間", "")).strip()
+            tax_show = owner_id if owner_id else match_company_tax_id(owner_name)
 
-df = load_data()
-if df.empty:
-    st.info("目前尚無任何罰單資料，請先在 LINE 群組上傳罰單照片。")
-    st.stop()
-
-sheet = get_sheet()
-
-# 五大分頁
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "🟡 待領單區（左營取單）",
-    "🔵 左營處理中",
-    "🟣 板橋處理中",
-    "🟢 已處理案件",
-    "📊 全公司總表查詢",
-])
-
-# ==================== 分頁一：待領單區（左營取單） ====================
-with tab1:
-    pending_df = df[df["負責專員"] == ""]
-    st.write(f"目前共有 **{len(pending_df)}** 張待領罰單")
+            customer_msg = (
+                f"您好，您有於向本公司承租車輛{plate_show}，有收到您在{vtime_show}的違規罰單，照片提供給您看。\n\n"
+                f"請於{pay_deadline_str} 前至四大超商完成補單並繳費，若期限內未繳納，此罰單將移轉到您的名下，提醒您記點達6點會被吊銷駕照唷!\n\n"
+                f"於四大超商多功能事務機輸入\"車號\"及\"統編\"即可完成補單唷!\n"
+                f"車號：{plate_show}\n"
+                f"統編：{tax_show}\n"
+                f"罰單金額：NT${msg_amount}"
+            )
+            st.code(customer_msg, language=None)
     for _, row in pending_df.iterrows():
         r = int(row["row_idx"])
         with st.container(border=True):
