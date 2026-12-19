@@ -194,11 +194,13 @@ def render_case_card(row, sheet, section_prefix):
                 sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")  # M欄
                 sheet.update_cell(r, 15, mail_note)   # O欄：寄出備註
 
-                # 若進度改為「已寄出板橋」且原本沒有寄出時間，自動壓上當下時間
-                if new_status == "已寄出板橋" and not row["寄出時間"]:
-                    sheet.update_cell(
-                        r, 16, datetime.now().strftime("%Y-%m-%d %H:%M")
-                    )  # P欄：寄出時間
+                # 若進度改為「已寄出板橋」：同步把負責門市改為「板橋門市」，並自動壓上寄出時間
+                if new_status == "已寄出板橋":
+                    sheet.update_cell(r, 3, "板橋門市")  # C欄：負責門市
+                    if not row["寄出時間"]:
+                        sheet.update_cell(
+                            r, 16, datetime.now().strftime("%Y-%m-%d %H:%M")
+                        )  # P欄：寄出時間
 
                 st.success("✅ 已更新至 Google 試算表！")
                 st.rerun()
@@ -312,11 +314,12 @@ with tab1:
                 st.rerun()
 
 # ==================== 分頁二：左營處理中 ====================
-# 包含：左營門市未已處理案件 + 板橋門市「待左營寄出」案件
+# 包含：左營門市且非「已寄出板橋」的未已處理案件 + 板橋門市「待左營寄出」案件
 with tab2:
     zuoying_df = df[
         (df["負責專員"] != "")
         & (df["目前進度"] != "已處理")
+        & (df["目前進度"] != "已寄出板橋")
         & (
             (df["來源分店"] == "左營門市")
             | ((df["來源分店"] == "板橋門市") & (df["目前進度"] == "待左營寄出"))
@@ -330,13 +333,15 @@ with tab2:
             render_case_card(row, sheet, "zy")
 
 # ==================== 分頁三：板橋處理中 ====================
-# 包含：板橋門市「已寄出板橋」及其他非「待左營寄出」、非「已處理」案件
+# 只要進度是「已寄出板橋」，或負責門市為「板橋門市」且非「待左營寄出」「已處理」，一律顯示在這
 with tab3:
     banqiao_df = df[
         (df["負責專員"] != "")
-        & (df["來源分店"] == "板橋門市")
-        & (df["目前進度"] != "待左營寄出")
         & (df["目前進度"] != "已處理")
+        & (
+            (df["目前進度"] == "已寄出板橋")
+            | ((df["來源分店"] == "板橋門市") & (df["目前進度"] != "待左營寄出"))
+        )
     ]
     st.write(f"目前共有 **{len(banqiao_df)}** 張板橋處理中案件（左營已寄出）")
     if banqiao_df.empty:
