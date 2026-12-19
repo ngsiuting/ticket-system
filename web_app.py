@@ -330,6 +330,40 @@ with tab2:
     if zuoying_df.empty:
         st.info("目前沒有左營處理中或待寄出的案件。")
     else:
+        # ---------- 📦 批次寄出板橋專區 ----------
+        with st.expander("📦 批次寄出板橋（一次勾選多張、統一填寫寄件單號與備註）", expanded=False):
+            # 建立好辨識的顯示名稱對應到 row_idx
+            option_map = {
+                f"【{row['目前進度']}】 {row['車號']} ｜ 單號：{row['單號']}（專員：{row['負責專員']}）": int(row["row_idx"])
+                for _, row in zuoying_df.iterrows()
+            }
+            selected_labels = st.multiselect(
+                "選擇要一起寄出板橋的紅單（可多選）",
+                options=list(option_map.keys()),
+                key="batch_bq_select",
+            )
+            batch_note = st.text_input(
+                "統一寄出備註（例如：郵局掛號單號）",
+                placeholder="例如：12/19 郵局掛號寄板橋，單號 1234567890",
+                key="batch_bq_note",
+            )
+            if st.button("🚀 一鍵批次標記為「已寄出板橋」", type="primary", key="batch_bq_btn"):
+                if not selected_labels:
+                    st.warning("請先勾選至少一張要寄出的紅單！")
+                else:
+                    try:
+                        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+                        for label in selected_labels:
+                            r = option_map[label]
+                            sheet.update_cell(r, 3, "板橋門市")      # C欄：負責門市
+                            sheet.update_cell(r, 10, "已寄出板橋")   # J欄：目前進度
+                            sheet.update_cell(r, 15, batch_note)    # O欄：寄出備註
+                            sheet.update_cell(r, 16, now_str)       # P欄：寄出時間
+                        st.success(f"✅ 已成功批次寄出 {len(selected_labels)} 張紅單至「🟣 板橋處理中」！")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"批次更新失敗，請稍後再試：{e}")
+
         for _, row in zuoying_df.iterrows():
             render_case_card(row, sheet, "zy")
 
