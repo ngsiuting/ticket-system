@@ -17,7 +17,8 @@ from linebot.v3.messaging import (
     MessagingApi,
     MessagingApiBlob,
     ReplyMessageRequest,
-    TextMessage
+    TextMessage,
+    StickerMessage,
 )
 from linebot.v3.webhooks import MessageEvent, ImageMessageContent
 
@@ -192,6 +193,9 @@ def handle_image_message(event):
         line_bot_api.reply_message_with_http_info(
             ReplyMessageRequest(
                 reply_token=event.reply_token,
-                messages=[TextMessage(text=reply_text)]
+                messages=[
+                    TextMessage(text=reply_text),
+                    StickerMessage(package_id="446", sticker_id="1988"),
+                ],
             )
         )
