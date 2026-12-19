@@ -113,11 +113,35 @@ def handle_image_message(event):
       "fine_amount": "罰鍰金額（純數字，不含 NT$ 或逗號，例如 1200；若紅單有多個金額請抓取『應繳金額』或『罰鍰金額』的純數字）"
     }
     """
-    response = gemini_client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=[image, prompt],
-        config=types.GenerateContentConfig(response_mime_type="application/json")
-    )
+    response = None
+    last_error = None
+    for model_name in ["gemini-3.5-flash-lite", "gemini-2.5-flash"]:
+        try:
+            response = gemini_client.models.generate_content(
+                model=model_name,
+                contents=[image, prompt],
+                config=types.GenerateContentConfig(response_mime_type="application/json")
+            )
+            break
+        except Exception as e:
+            last_error = e
+            continue
+
+    if response is None:
+        # 若所有模型皆暫時忙碌，先回覆提醒訊息避免無聲失敗
+        with ApiClient(configuration) as api_client:
+            line_bot_api = MessagingApi(api_client)
+            line_bot_api.reply_message_with_http_info(
+                ReplyMessageRequest(
+                    reply_token=event.reply_token,
+                    messages=[
+                        TextMessage(text="⚠️ 目前 AI 辨識系統忙碌中（暫時性塞車），請稍後 1～2 分鐘再重新傳送這張紅單照片喔！")
+                    ],
+                )
+            )
+        print(f"Gemini API Error: {last_error}")
+        return
+
     data = json.loads(response.text)
 
     # 自動配對公司統編
