@@ -21,14 +21,14 @@ STATUS_OPTS = [
     "已寄出板橋",
     "板橋已收到紅單",
     "已告知客人，待客人支付",
+    "協助客人付款",
     "已印轉責單待寄",
     "已寄監理站",
     "已結案",
     "已處理",
 ]
 TRANSFER_OPTS = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
-
-# 公司車主名稱與統編對照表
+PAYMENT_METHODS = ["", "轉帳", "現金", "刷卡", "LINE Pay", "其他"]
 COMPANY_TAX_IDS = {
     "": "",
     "赫茲租賃有限公司": "23384513",
@@ -111,7 +111,21 @@ def load_data():
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
         # 確保新增的欄位即使在舊資料中尚未存在也不會報錯
-        for col in ["左營取單時間", "寄出備註", "寄出時間", "到案日", "車主名稱", "車主統編", "罰單金額"]:
+        for col in [
+            "左營取單時間",
+            "寄出備註",
+            "寄出時間",
+            "到案日",
+            "車主名稱",
+            "車主統編",
+            "罰單金額",
+            "通知客人支付時間",
+            "客人支付時間",
+            "客人支付方式",
+            "客人支付金額",
+            "我方繳費時間",
+            "請款時間",
+        ]:
             if col not in df.columns:
                 df[col] = ""
     return df
@@ -255,6 +269,59 @@ def render_case_card(row, sheet, section_prefix):
                 key=f"{section_prefix}_mail_time_show_{r}",
             )
 
+        # 第二排之二：協助客人付款紀錄（選了「協助客人付款」或已有紀錄時展開）
+        notify_pay_time = str(row.get("通知客人支付時間", "")).strip()
+        cust_pay_time = str(row.get("客人支付時間", "")).strip()
+        cust_pay_method = str(row.get("客人支付方式", "")).strip()
+        cust_pay_amount = str(row.get("客人支付金額", "")).strip()
+        our_pay_time = str(row.get("我方繳費時間", "")).strip()
+        claim_time = str(row.get("請款時間", "")).strip()
+
+        if new_status == "協助客人付款" or any(
+            [notify_pay_time, cust_pay_time, cust_pay_method, cust_pay_amount, our_pay_time, claim_time]
+        ):
+            st.markdown("##### 💳 協助客人付款紀錄與統計")
+            p1, p2, p3 = st.columns(3)
+            notify_pay_time = p1.text_input(
+                "1. 通知客人支付時間",
+                value=notify_pay_time,
+                placeholder="例如：2026-12-19 14:30",
+                key=f"{section_prefix}_npay_{r}",
+            )
+            cust_pay_time = p2.text_input(
+                "2. 客人支付時間",
+                value=cust_pay_time,
+                placeholder="例如：2026-12-20 10:15",
+                key=f"{section_prefix}_cpay_{r}",
+            )
+            method_idx = PAYMENT_METHODS.index(cust_pay_method) if cust_pay_method in PAYMENT_METHODS else 0
+            cust_pay_method = p3.selectbox(
+                "3. 客人支付方式",
+                PAYMENT_METHODS,
+                index=method_idx,
+                key=f"{section_prefix}_pmeth_{r}",
+            )
+
+            p4, p5, p6 = st.columns(3)
+            cust_pay_amount = p4.text_input(
+                "4. 客人支付金額",
+                value=cust_pay_amount or msg_amount,
+                placeholder="例如：1200",
+                key=f"{section_prefix}_pamt_{r}",
+            )
+            our_pay_time = p5.text_input(
+                "5. 我們什麼時候繳費",
+                value=our_pay_time,
+                placeholder="例如：2026-12-21 09:00",
+                key=f"{section_prefix}_opay_{r}",
+            )
+            claim_time = p6.text_input(
+                "6. 請款時間",
+                value=claim_time,
+                placeholder="例如：2026-12-22",
+                key=f"{section_prefix}_claimt_{r}",
+            )
+
         # 第三排：若需轉責給客人，展開歸責資料填寫
         driver_name = str(row["駕駛人姓名"])
         driver_id = ""
@@ -312,6 +379,12 @@ def render_case_card(row, sheet, section_prefix):
             sheet.update_cell(r, 18, owner_name)   # R欄：車主名稱
             sheet.update_cell(r, 19, owner_id)     # S欄：車主統編
             sheet.update_cell(r, 20, msg_amount)   # T欄：罰單金額
+            sheet.update_cell(r, 21, notify_pay_time) # U欄：通知客人支付時間
+            sheet.update_cell(r, 22, cust_pay_time)   # V欄：客人支付時間
+            sheet.update_cell(r, 23, cust_pay_method) # W欄：客人支付方式
+            sheet.update_cell(r, 24, cust_pay_amount) # X欄：客人支付金額
+            sheet.update_cell(r, 25, our_pay_time)    # Y欄：我方繳費時間
+            sheet.update_cell(r, 26, claim_time)      # Z欄：請款時間
             st.success("✅ 已更新至 Google 試算表！")
             st.rerun()
 
