@@ -122,11 +122,25 @@ def handle_image_message(event):
     owner_name = str(data.get("owner_name", "")).strip()
     owner_tax_id = ""
     for comp_name, tax_id in COMPANY_TAX_IDS.items():
-        # 完整比對或前兩個字/核心名稱模糊比對（防止 AI 漏字）
+        # 完整比對或前四個字模糊比對（防止 AI 漏字）
         if comp_name in owner_name or comp_name[:4] in owner_name:
             owner_name = comp_name  # 統一校正為標準公司名稱
             owner_tax_id = tax_id
             break
+    # 進階模糊比對（處理如「尚御國際有限公司」等簡寫或不同尾字）
+    if not owner_tax_id and owner_name:
+        if "尚御" in owner_name:
+            owner_tax_id = "96776000"
+        elif "尚允" in owner_name:
+            owner_tax_id = "96847510"
+        elif "尚鼎" in owner_name:
+            owner_tax_id = "50850836"
+        elif "地然" in owner_name:
+            owner_tax_id = "50802877"
+        elif "赫日" in owner_name:
+            owner_tax_id = "83786580"
+        elif "赫茲" in owner_name:
+            owner_tax_id = "53900070" if "國際" in owner_name else "23384513"
 
     # 3. 寫入 Google 試算表
     now = datetime.now()
