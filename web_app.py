@@ -1,3 +1,4 @@
+import subprocess
 import streamlit as st
 import pandas as pd
 import gspread
@@ -5,7 +6,6 @@ from google.oauth2.service_account import Credentials
 from datetime import datetime
 import os
 from docxtpl import DocxTemplate
-from docx2pdf import convert
 
 st.set_page_config(page_title="罰單轉責派工系統", layout="wide")
 
@@ -154,7 +154,15 @@ with tab2:
                             tmp_docx = f"temp_{row['案件編號']}.docx"
                             tmp_pdf = f"歸責申請書_{row['車號']}_{driver_name}.pdf"
                             doc.save(tmp_docx)
-                            convert(tmp_docx, tmp_pdf)
+                            import subprocess
+
+# 用 LibreOffice 在雲端把 docx 轉成 pdf
+subprocess.run(
+    ["libreoffice", "--headless", "--convert-to", "pdf", tmp_docx, "--outdir", "."],
+    check=True
+)
+# LibreOffice 轉出來的檔名會跟原本的 docx 同名（只是副檔名變成 .pdf）
+tmp_pdf = tmp_docx.replace(".docx", ".pdf")
                             with open(tmp_pdf, "rb") as f:
                                 st.download_button(
                                     label=f"⬇️ 點擊下載 {tmp_pdf}",
