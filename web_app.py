@@ -28,7 +28,7 @@ STATUS_OPTS = [
     "已處理",
 ]
 TRANSFER_OPTS = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
-PAYMENT_METHODS = ["", "轉帳", "現金", "刷卡", "LINE Pay", "其他"]
+PAYMENT_METHODS = ["", "轉帳", "現金", "刷卡", "LINE Pay", "TAPPAY", "其他"]
 COMPANY_TAX_IDS = {
     "": "",
     "赫茲租賃有限公司": "23384513",
@@ -281,19 +281,33 @@ def render_case_card(row, sheet, section_prefix):
             [notify_pay_time, cust_pay_time, cust_pay_method, cust_pay_amount, our_pay_time, claim_time]
         ):
             st.markdown("##### 💳 協助客人付款紀錄與統計")
+
+            def _parse_date(val):
+                s = str(val or "").strip()
+                if not s:
+                    return None
+                try:
+                    return datetime.strptime(s[:10], "%Y-%m-%d").date()
+                except ValueError:
+                    return None
+
             p1, p2, p3 = st.columns(3)
-            notify_pay_time = p1.text_input(
-                "1. 通知客人支付時間",
-                value=notify_pay_time,
-                placeholder="例如：2026-12-19 14:30",
+            notify_pay_date = p1.date_input(
+                "1. 通知客人支付日期",
+                value=_parse_date(notify_pay_time),
+                format="YYYY-MM-DD",
                 key=f"{section_prefix}_npay_{r}",
             )
-            cust_pay_time = p2.text_input(
-                "2. 客人支付時間",
-                value=cust_pay_time,
-                placeholder="例如：2026-12-20 10:15",
+            notify_pay_time = notify_pay_date.strftime("%Y-%m-%d") if notify_pay_date else ""
+
+            cust_pay_date = p2.date_input(
+                "2. 客人支付日期",
+                value=_parse_date(cust_pay_time),
+                format="YYYY-MM-DD",
                 key=f"{section_prefix}_cpay_{r}",
             )
+            cust_pay_time = cust_pay_date.strftime("%Y-%m-%d") if cust_pay_date else ""
+
             method_idx = PAYMENT_METHODS.index(cust_pay_method) if cust_pay_method in PAYMENT_METHODS else 0
             cust_pay_method = p3.selectbox(
                 "3. 客人支付方式",
@@ -309,18 +323,21 @@ def render_case_card(row, sheet, section_prefix):
                 placeholder="例如：1200",
                 key=f"{section_prefix}_pamt_{r}",
             )
-            our_pay_time = p5.text_input(
-                "5. 我們什麼時候繳費",
-                value=our_pay_time,
-                placeholder="例如：2026-12-21 09:00",
+            our_pay_date = p5.date_input(
+                "5. 我們什麼時候繳費（日期）",
+                value=_parse_date(our_pay_time),
+                format="YYYY-MM-DD",
                 key=f"{section_prefix}_opay_{r}",
             )
-            claim_time = p6.text_input(
-                "6. 請款時間",
-                value=claim_time,
-                placeholder="例如：2026-12-22",
+            our_pay_time = our_pay_date.strftime("%Y-%m-%d") if our_pay_date else ""
+
+            claim_date = p6.date_input(
+                "6. 請款日期",
+                value=_parse_date(claim_time),
+                format="YYYY-MM-DD",
                 key=f"{section_prefix}_claimt_{r}",
             )
+            claim_time = claim_date.strftime("%Y-%m-%d") if claim_date else ""
 
         # 第三排：若需轉責給客人，展開歸責資料填寫
         driver_name = str(row["駕駛人姓名"])
