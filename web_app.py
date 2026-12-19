@@ -13,8 +13,19 @@ GOOGLE_SHEET_NAME = "罰單轉責管理總表"
 
 @st.cache_resource
 def get_sheet():
-    scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
-    creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive"
+    ]
+    # 優先讀取 Streamlit Cloud 的 Secrets（雲端版）
+    if "gcp_service_account" in st.secrets:
+        creds = Credentials.from_service_account_info(
+            st.secrets["gcp_service_account"], scopes=scopes
+        )
+    else:
+        # 若在自己電腦本機測試，則讀取 credentials.json
+        creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
+        
     client = gspread.authorize(creds)
     return client.open(GOOGLE_SHEET_NAME).sheet1
 
