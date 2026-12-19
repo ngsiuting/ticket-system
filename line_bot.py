@@ -58,6 +58,13 @@ def get_group_name(source):
     return "個人私訊"
 
 
+@app.get("/")
+@app.head("/")
+async def health_check():
+    """健康檢查首頁（給 UptimeRobot 喚醒用）"""
+    return {"status": "ok", "message": "LINE 罰單機器人運作中"}
+
+
 @app.post("/callback")
 async def callback(request: Request):
     signature = request.headers.get("X-Line-Signature", "")
