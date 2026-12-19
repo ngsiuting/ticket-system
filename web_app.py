@@ -76,7 +76,7 @@ def load_data():
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
         # 確保新增的欄位即使在舊資料中尚未存在也不會報錯
-        for col in ["左營取單時間", "寄出備註", "寄出時間", "到案日"]:
+        for col in ["左營取單時間", "寄出備註", "寄出時間", "到案日", "車主名稱", "車主統編"]:
             if col not in df.columns:
                 df[col] = ""
     return df
@@ -211,13 +211,13 @@ def render_case_card(row, sheet, section_prefix):
 
             o1, o2 = st.columns(2)
             owner_name = o1.text_input(
-                "原被通知人姓名/公司名稱（選填）",
-                value="",
+                "原被通知人姓名/公司名稱（自動帶入，可微調）",
+                value=str(row["車主名稱"]),
                 key=f"{section_prefix}_oname_{r}",
             )
             owner_id = o2.text_input(
-                "原被通知人統編/證號（選填）",
-                value="",
+                "原被通知人統編/證號（自動配對，可微調）",
+                value=str(row["車主統編"]),
                 key=f"{section_prefix}_oid_{r}",
             )
 
