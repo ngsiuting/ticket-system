@@ -152,22 +152,18 @@ with tab2:
                                 "driver_phone": driver_phone,
                             })
                             tmp_docx = f"temp_{row['案件編號']}.docx"
-                            tmp_pdf = f"歸責申請書_{row['車號']}_{driver_name}.pdf"
                             doc.save(tmp_docx)
-                            import subprocess
-
-# 用 LibreOffice 在雲端把 docx 轉成 pdf
-subprocess.run(
-    ["libreoffice", "--headless", "--convert-to", "pdf", tmp_docx, "--outdir", "."],
-    check=True
-)
-# LibreOffice 轉出來的檔名會跟原本的 docx 同名（只是副檔名變成 .pdf）
-tmp_pdf = tmp_docx.replace(".docx", ".pdf")
+                            subprocess.run(
+                                ["libreoffice", "--headless", "--convert-to", "pdf", tmp_docx, "--outdir", "."],
+                                check=True
+                            )
+                            tmp_pdf = tmp_docx.replace(".docx", ".pdf")
+                            dl_name = f"歸責申請書_{row['車號']}_{driver_name}.pdf"
                             with open(tmp_pdf, "rb") as f:
                                 st.download_button(
-                                    label=f"⬇️ 點擊下載 {tmp_pdf}",
+                                    label=f"⬇️ 點擊下載 {dl_name}",
                                     data=f.read(),
-                                    file_name=tmp_pdf,
+                                    file_name=dl_name,
                                     mime="application/pdf",
                                     key=f"dl_{r}"
                                 )
