@@ -204,13 +204,14 @@ def render_case_card(row, sheet, section_prefix):
                 unsafe_allow_html=True,
             )
 
-        # 自動生成通知客人訊息（一鍵複製）
+        # 自動生成通知客人訊息（AI 自動帶入金額，一鍵複製）
         st.markdown("##### 💬 通知客人訊息（點右上角即可一鍵複製）")
         msg_col1, msg_col2 = st.columns([1.2, 2.8])
-        fine_amount = msg_col1.text_input(
-            "罰單金額（數字）",
-            value="1200",
-            key=f"{section_prefix}_fine_{r}",
+        default_amount = str(row.get("罰單金額", "")).strip() or "1200"
+        msg_amount = msg_col1.text_input(
+            "罰單金額（AI 自動帶入，可微調）",
+            value=default_amount,
+            key=f"{section_prefix}_msg_amt_{r}",
         )
         # 計算繳費期限：到案日前 14 天，轉成民國年 YYY/MM/DD
         if selected_due_date:
@@ -231,7 +232,7 @@ def render_case_card(row, sheet, section_prefix):
             f'於四大超商多功能事務機輸入"車號"及"統編"即可完成補單唷!\n'
             f"車號：{plate_str}\n"
             f"統編：{tax_id_for_msg}\n"
-            f"罰單金額：NT${fine_amount}"
+            f"罰單金額：NT${msg_amount}"
         )
         msg_col2.code(customer_msg, language="text")
 
@@ -346,35 +347,31 @@ def render_case_card(row, sheet, section_prefix):
                         )
                     os.remove(tmp_docx)
 
-        # ==================== 通知客人訊息（一鍵複製） ====================
-        with st.expander("💬 生成通知客人訊息（AI 自動帶入金額，一鍵複製）", expanded=False):
-            # 計算繳費期限：到案日前 14 天，並換算成民國年 YYY/MM/DD
-            if selected_due_date:
-                pay_deadline = selected_due_date - timedelta(days=14)
-                pay_deadline_str = f"{pay_deadline.year - 1911}/{pay_deadline.strftime('%m/%d')}"
-            else:
-                pay_deadline_str = "YYY/MM/DD"
 
-            default_amount = str(row.get("罰單金額", "")).strip() or "1200"
-            msg_amount = st.text_input(
-                "罰單金額（AI 自動帶入，可微調）",
-                value=default_amount,
-                key=f"{section_prefix}_msg_amt_{r}",
-            )
+# ==================== 主畫面開始 ====================
+st.title("🚗 多分店罰單轉責派工系統")
 
-            plate_show = str(row.get("車號", "")).strip()
-            vtime_show = str(row.get("違規時間", "")).strip()
-            tax_show = owner_id if owner_id else match_company_tax_id(owner_name)
+with st.sidebar:
+    st.header("專員設定")
+    current_user = st.selectbox("選擇目前操作專員", STAFF_LIST, key="sidebar_user")
+    if st.button("🔄 重新整理最新資料", use_container_width=True):
+        st.rerun()
 
-            customer_msg = (
-                f"您好，您有於向本公司承租車輛{plate_show}，有收到您在{vtime_show}的違規罰單，照片提供給您看。\n\n"
-                f"請於{pay_deadline_str} 前至四大超商完成補單並繳費，若期限內未繳納，此罰單將移轉到您的名下，提醒您記點達6點會被吊銷駕照唷!\n\n"
-                f"於四大超商多功能事務機輸入\"車號\"及\"統編\"即可完成補單唷!\n"
-                f"車號：{plate_show}\n"
-                f"統編：{tax_show}\n"
-                f"罰單金額：NT${msg_amount}"
-            )
-            st.code(customer_msg, language=None)
+df = load_data()
+if df.empty:
+    st.info("目前試算表尚無罰單資料。")
+    st.stop()
+
+sheet = get_sheet()
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    ["🟡 待領單 / 分派", "🔵 左營處理中", "🟣 板橋處理中", "🟢 已處理案件", "📊 全公司總表查詢"]
+)
+
+# ==================== 分頁一：待領單 / 分派 ====================
+with tab1:
+    pending_df = df[df["負責專員"] == ""]
+    st.write(f"目前共有 **{len(pending_df)}** 張待領單紅單")
     for _, row in pending_df.iterrows():
         r = int(row["row_idx"])
         with st.container(border=True):
@@ -383,7 +380,8 @@ def render_case_card(row, sheet, section_prefix):
             c2.markdown(f"**車號：`{row['車號']}`**\n\n{row['違規時間']}")
             c3.markdown(f"地點：{row['違規地點']}\n\n到案日：`{row['到案日'] if row['到案日'] else '未辨識'}`")
             with c4:
-                sel_staff = st.selectbox("左營取單人員", STAFF_LIST, key=f"claim_staff_{r}")
+                default_staff_idx = STAFF_LIST.index(current_user) if current_user in STAFF_LIST else 0
+                sel_staff = st.selectbox("左營取單人員", STAFF_LIST, index=default_staff_idx, key=f"claim_staff_{r}")
                 sel_branch = st.selectbox("分派負責門市", BRANCH_LIST, key=f"claim_branch_{r}")
                 if st.button("🙋‍♂️ 取單並分派", key=f"claim_btn_{r}", type="primary"):
                     pickup_now = datetime.now().strftime("%Y-%m-%d %H:%M")
