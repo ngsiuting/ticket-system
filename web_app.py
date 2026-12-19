@@ -47,15 +47,24 @@ STAFF_LIST = ["Sam", "Pocky", "溫溫", "Jerry", "Sue", "紹謙"]
 BRANCH_LIST = ["左營門市", "板橋門市"]
 STATUS_OPTS = ["處理中", "待左營寄出", "已寄出板橋", "待客人補件", "已印轉責單待寄", "已寄監理站", "已結案", "已處理"]
 
-
-# 固定選項清單
-STAFF_LIST = ["Sam", "Pocky", "溫溫", "Jerry", "Sue", "紹謙"]
-BRANCH_LIST = ["左營門市", "板橋門市"]
-STATUS_OPTS = ["處理中", "待客人補件", "已印轉責單待寄", "已寄監理站", "已結案", "已處理"]
-
 # 側邊欄：專員身分切換（改為下拉選單）
 st.sidebar.title("👤 專員登入")
 agent_name = st.sidebar.selectbox("請選擇你的名字（用於領單）", STAFF_LIST)
+if st.sidebar.button("🔄 重新整理最新資料"):
+    st.rerun()
+
+st.title("🚗 多分店罰單轉責派工與追蹤系統")
+
+df = load_data()
+if df.empty:
+    st.info("目前尚無任何罰單資料，請先在 LINE 群組上傳罰單照片。")
+    st.stop()
+
+sheet = get_sheet()
+
+# 四大分頁
+tab1, tab2, tab3, tab4 = st.tabs(["🟡 待領單區（左營取單）", "🔵 我的案件（處理與轉責）", "🟢 已處理案件", "📊 全公司總表查詢"])
+
 # ==================== 分頁一：待領單區（左營取單與分派） ====================
 with tab1:
     pending_df = df[df["負責專員"] == ""]
