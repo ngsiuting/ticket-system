@@ -28,6 +28,18 @@ STATUS_OPTS = [
 ]
 TRANSFER_OPTS = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
 
+# 公司車主名稱與統編對照表（供舊單快選與自動帶出）
+COMPANY_TAX_IDS = {
+    "": "",
+    "赫茲租賃有限公司": "23384513",
+    "赫茲國際有限公司": "53900070",
+    "赫日國際有限公司": "83786580",
+    "尚鼎租賃有限公司": "50850836",
+    "地然懺路有限公司": "50802877",
+    "尚允租賃有限公司": "96847510",
+    "尚御租賃有限公司": "96776000",
+}
+
 
 # ==================== Google 試算表連線與讀取 ====================
 @st.cache_resource
@@ -210,14 +222,18 @@ def render_case_card(row, sheet, section_prefix):
             )
 
             o1, o2 = st.columns(2)
+            # 直接從 Google 試算表 R 欄（車主名稱）與 S 欄（車主統編）帶入
+            curr_comp = str(row.get("車主名稱", "")).strip()
+            curr_tax = str(row.get("車主統編", "")).strip()
+
             owner_name = o1.text_input(
-                "原被通知人姓名/公司名稱（自動帶入，可微調）",
-                value=str(row["車主名稱"]),
+                "原被通知人姓名/公司名稱（AI自動帶入，可微調）",
+                value=curr_comp,
                 key=f"{section_prefix}_oname_{r}",
             )
             owner_id = o2.text_input(
-                "原被通知人統編/證號（自動配對，可微調）",
-                value=str(row["車主統編"]),
+                "原被通知人統編/證號（AI自動配對，可微調）",
+                value=curr_tax,
                 key=f"{section_prefix}_oid_{r}",
             )
 
@@ -233,6 +249,9 @@ def render_case_card(row, sheet, section_prefix):
                 sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")  # M欄
                 sheet.update_cell(r, 15, mail_note)   # O欄：寄出備註
                 sheet.update_cell(r, 17, new_due_str) # Q欄：到案日
+                if new_transfer == "是（需轉責給客人）":
+                    sheet.update_cell(r, 18, owner_name)  # R欄：車主名稱
+                    sheet.update_cell(r, 19, owner_id)    # S欄：車主統編
 
                 # 若進度改為「已寄出板橋」：同步把負責門市改為「板橋門市」，並自動壓上寄出時間
                 if new_status == "已寄出板橋":
