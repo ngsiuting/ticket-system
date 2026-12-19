@@ -1,46 +1,17 @@
-import subprocess
-import streamlit as st
-import pandas as pd
-import gspread
-from google.oauth2.service_account import Credentials
-from datetime import datetime
-import os
-from docxtpl import DocxTemplate
-
-st.set_page_config(page_title="罰單轉責派工系統", layout="wide")
-
-GOOGLE_SHEET_NAME = "罰單轉責管理總表"
-
-@st.cache_resource
-def get_sheet():
-    scopes = [
-        "https://www.googleapis.com/auth/spreadsheets",
-        "https://www.googleapis.com/auth/drive"
-    ]
-    # 優先讀取 Streamlit Cloud 的 Secrets（雲端版）
-    if "gcp_service_account" in st.secrets:
-        creds = Credentials.from_service_account_info(
-            st.secrets["gcp_service_account"], scopes=scopes
-        )
-    else:
-        # 若在自己電腦本機測試，則讀取 credentials.json
-        creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
-        
-    client = gspread.authorize(creds)
-    return client.open(GOOGLE_SHEET_NAME).sheet1
-
-def load_data():
-    sheet = get_sheet()
-    records = sheet.get_all_records()
-    df = pd.DataFrame(records)
+# ... existing code ...
     if not df.empty:
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
     return df
 
-# 側邊欄：專員身分切換
+# 固定選項清單
+STAFF_LIST = ["Sam", "Pocky", "溫溫", "Jerry", "Sue", "紹謙"]
+BRANCH_LIST = ["左營門市", "板橋門市"]
+STATUS_OPTS = ["處理中", "待客人補件", "已印轉責單待寄", "已寄監理站", "已結案", "已處理"]
+
+# 側邊欄：專員身分切換（改為下拉選單）
 st.sidebar.title("👤 專員登入")
-agent_name = st.sidebar.text_input("請輸入你的名字（用於領單）", value="王專員")
+agent_name = st.sidebar.selectbox("請選擇你的名字（用於領單）", STAFF_LIST)
 if st.sidebar.button("🔄 重新整理最新資料"):
     st.rerun()
 
@@ -53,14 +24,19 @@ if df.empty:
 
 sheet = get_sheet()
 
-# 三大分頁
-tab1, tab2, tab3 = st.tabs(["🟡 待領單區", "🔵 我的案件（處理與轉責）", "📊 全公司總表查詢"])
+# 四大分頁（新增「🟢 已處理案件」）
+tab1, tab2, tab3, tab4 = st.tabs([
+    "🟡 待領單區",
+    "🔵 我的案件（處理與轉責）",
+    "🟢 已處理案件",
+    "📊 全公司總表查詢"
+])
 
 # ==================== 分頁一：待領單區 ====================
 with tab1:
     pending_df = df[df["負責專員"] == ""]
     branches = ["全部"] + sorted(pending_df["來源分店"].unique().tolist())
-    sel_branch = st.selectbox("依分店篩選", branches)
+    sel_branch = st.selectbox("依來源分店篩選", branches)
     
     if sel_branch != "全部":
         pending_df = pending_df[pending_df["來源分店"] == sel_branch]
@@ -68,22 +44,28 @@ with tab1:
     st.write(f"目前共有 **{len(pending_df)}** 張待領罰單")
     for _, row in pending_df.iterrows():
         with st.container(border=True):
-            c1, c2, c3, c4 = st.columns([2, 2, 3, 1.5])
+            c1, c2, c3, c4, c5 = st.columns([2, 2, 2.5, 1.8, 1.5])
             c1.markdown(f"**{row['來源分店']}**\n\n單號：`{row['單號']}`")
             c2.markdown(f"**車號：`{row['車號']}`**\n\n{row['違規時間']}")
             c3.markdown(f"地點：{row['違規地點']}\n\n收單時間：{row['收單時間']}")
-            if c4.button("🙋‍♂️ 我要領單", key=f"claim_{row['案件編號']}", type="primary"):
+            selected_branch = c4.selectbox(
+                "負責門市",
+                BRANCH_LIST,
+                key=f"branch_{row['案件編號']}"
+            )
+            if c5.button("🙋‍♂️ 我要領單", key=f"claim_{row['案件編號']}", type="primary"):
                 r = int(row["row_idx"])
-                sheet.update_cell(r, 8, agent_name)   # H欄：負責專員
-                sheet.update_cell(r, 10, "處理中")     # J欄：目前進度
-                st.success(f"已領單：{row['車號']}")
+                sheet.update_cell(r, 3, selected_branch)  # C欄：來源分店／負責門市
+                sheet.update_cell(r, 8, agent_name)       # H欄：負責專員
+                sheet.update_cell(r, 10, "處理中")         # J欄：目前進度
+                st.success(f"已由 {agent_name}（{selected_branch}）領單：{row['車號']}")
                 st.rerun()
 
-# ==================== 分頁二：我的案件 ====================
+# ==================== 分頁二：我的案件（排除「已處理」） ====================
 with tab2:
-    my_df = df[df["負責專員"] == agent_name]
+    my_df = df[(df["負責專員"] == agent_name) & (df["目前進度"] != "已處理")]
     if my_df.empty:
-        st.info("你目前沒有已領取的案件，請先至「待領單區」領單。")
+        st.info("你目前沒有處理中的案件，請先至「待領單區」領單，或至「已處理案件」查看歷史資料。")
     else:
         for _, row in my_df.iterrows():
             r = int(row["row_idx"])
@@ -95,10 +77,9 @@ with tab2:
                 curr_red = row["是否收到紅單"] if row["是否收到紅單"] in red_ticket_opts else "未收到"
                 new_red = col_a.selectbox("是否收到紅單", red_ticket_opts, index=red_ticket_opts.index(curr_red), key=f"red_{r}")
                 
-                # 2. 目前進度
-                status_opts = ["處理中", "待客人補件", "已印轉責單待寄", "已寄監理站", "已結案"]
-                curr_status = row["目前進度"] if row["目前進度"] in status_opts else "處理中"
-                new_status = col_b.selectbox("目前進度", status_opts, index=status_opts.index(curr_status), key=f"status_{r}")
+                # 2. 目前進度（含「已處理」）
+                curr_status = row["目前進度"] if row["目前進度"] in STATUS_OPTS else "處理中"
+                new_status = col_b.selectbox("目前進度", STATUS_OPTS, index=STATUS_OPTS.index(curr_status), key=f"status_{r}")
                 
                 # 3. 是否需要轉責
                 transfer_opts = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
@@ -131,9 +112,10 @@ with tab2:
                     sheet.update_cell(r, 12, driver_name)
                     sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")
                     st.success("已更新至 Google 試算表！")
+                    st.rerun()
 
                 if new_transfer == "是（需轉責給客人）":
-                    if btn2.button("📄 生成歸責實際駕駛人申請書 PDF", key=f"pdf_{r}", type="primary"):
+                    if btn2.button("📄 生成歸責實際駕駛人申請書 (Word)", key=f"pdf_{r}", type="primary"):
                         if not os.path.exists("template.docx"):
                             st.error("找不到 template.docx 範本檔！")
                         else:
@@ -164,6 +146,15 @@ with tab2:
                                 )
                             os.remove(tmp_docx)
 
-# ==================== 分頁三：總表查詢 ====================
+# ==================== 分頁三：已處理案件 ====================
 with tab3:
+    done_df = df[df["目前進度"] == "已處理"]
+    st.write(f"目前共有 **{len(done_df)}** 張已處理案件")
+    if done_df.empty:
+        st.info("目前尚無「已處理」的案件。")
+    else:
+        st.dataframe(done_df.drop(columns=["row_idx"]), use_container_width=True)
+
+# ==================== 分頁四：總表查詢 ====================
+with tab4:
     st.dataframe(df.drop(columns=["row_idx"]), use_container_width=True)
