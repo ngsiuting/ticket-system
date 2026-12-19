@@ -14,7 +14,7 @@ GOOGLE_SHEET_NAME = "罰單轉責管理總表"
 # 固定選項清單
 STAFF_LIST = ["Sam", "Pocky", "溫溫", "Jerry", "Sue", "紹謙"]
 BRANCH_LIST = ["左營門市", "板橋門市"]
-RED_TICKET_OPTS = ["未收到", "已收到實體紅單", "電子通知單"]
+RED_TICKET_OPTS = ["目前在燕巢", "左營已收到", "板橋已收到"]
 STATUS_OPTS = [
     "處理中",
     "待左營寄出",
@@ -130,7 +130,7 @@ def render_case_card(row, sheet, section_prefix):
             key=f"{section_prefix}_staff_{r}",
         )
 
-        curr_red = row["是否收到紅單"] if row["是否收到紅單"] in RED_TICKET_OPTS else "未收到"
+        curr_red = row["是否收到紅單"] if row["是否收到紅單"] in RED_TICKET_OPTS else "目前在燕巢"
         new_red = col_a.selectbox(
             "是否收到紅單",
             RED_TICKET_OPTS,
