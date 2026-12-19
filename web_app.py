@@ -36,7 +36,17 @@ def load_data():
     if not df.empty:
         # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
         df["row_idx"] = df.index + 2
+        # 確保新增的 3 個欄位即使在舊資料中還沒填也不會報錯
+        for col in ["左營取單時間", "寄出備註", "寄出時間"]:
+            if col not in df.columns:
+                df[col] = ""
     return df
+
+# 固定選項清單
+STAFF_LIST = ["Sam", "Pocky", "溫溫", "Jerry", "Sue", "紹謙"]
+BRANCH_LIST = ["左營門市", "板橋門市"]
+STATUS_OPTS = ["處理中", "待左營寄出", "已寄出板橋", "待客人補件", "已印轉責單待寄", "已寄監理站", "已結案", "已處理"]
+
 
 # 固定選項清單
 STAFF_LIST = ["Sam", "Pocky", "溫溫", "Jerry", "Sue", "紹謙"]
@@ -46,27 +56,7 @@ STATUS_OPTS = ["處理中", "待客人補件", "已印轉責單待寄", "已寄�
 # 側邊欄：專員身分切換（改為下拉選單）
 st.sidebar.title("👤 專員登入")
 agent_name = st.sidebar.selectbox("請選擇你的名字（用於領單）", STAFF_LIST)
-if st.sidebar.button("🔄 重新整理最新資料"):
-    st.rerun()
-
-st.title("🚗 多分店罰單轉責派工與追蹤系統")
-
-df = load_data()
-if df.empty:
-    st.info("目前尚無任何罰單資料，請先在 LINE 群組上傳罰單照片。")
-    st.stop()
-
-sheet = get_sheet()
-
-# 四大分頁（新增「🟢 已處理案件」）
-tab1, tab2, tab3, tab4 = st.tabs([
-    "🟡 待領單區",
-    "🔵 我的案件（處理與轉責）",
-    "🟢 已處理案件",
-    "📊 全公司總表查詢"
-])
-
-# ==================== 分頁一：待領單區 ====================
+# ==================== 分頁一：待領單區（左營取單與分派） ====================
 with tab1:
     pending_df = df[df["負責專員"] == ""]
     branches = ["全部"] + sorted(pending_df["來源分店"].unique().tolist())
@@ -75,7 +65,7 @@ with tab1:
     if sel_branch != "全部":
         pending_df = pending_df[pending_df["來源分店"] == sel_branch]
 
-    st.write(f"目前共有 **{len(pending_df)}** 張待領罰單")
+    st.write(f"目前共有 **{len(pending_df)}** 張待領罰單（左營人員取單並分派門市）")
     for _, row in pending_df.iterrows():
         with st.container(border=True):
             c1, c2, c3, c4, c5 = st.columns([2, 2, 2.5, 1.8, 1.5])
@@ -83,16 +73,19 @@ with tab1:
             c2.markdown(f"**車號：`{row['車號']}`**\n\n{row['違規時間']}")
             c3.markdown(f"地點：{row['違規地點']}\n\n收單時間：{row['收單時間']}")
             selected_branch = c4.selectbox(
-                "負責門市",
+                "分派負責門市",
                 BRANCH_LIST,
                 key=f"branch_{row['案件編號']}"
             )
-            if c5.button("🙋‍♂️ 我要領單", key=f"claim_{row['案件編號']}", type="primary"):
+            if c5.button("🙋‍♂️ 取單並分派", key=f"claim_{row['案件編號']}", type="primary"):
                 r = int(row["row_idx"])
-                sheet.update_cell(r, 3, selected_branch)  # C欄：來源分店／負責門市
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+                init_status = "待左營寄出" if selected_branch == "板橋門市" else "處理中"
+                sheet.update_cell(r, 3, selected_branch)  # C欄：負責門市
                 sheet.update_cell(r, 8, agent_name)       # H欄：負責專員
-                sheet.update_cell(r, 10, "處理中")         # J欄：目前進度
-                st.success(f"已由 {agent_name}（{selected_branch}）領單：{row['車號']}")
+                sheet.update_cell(r, 10, init_status)     # J欄：目前進度
+                sheet.update_cell(r, 14, now_str)         # N欄：左營取單時間
+                st.success(f"已由 {agent_name} 取單並分派給「{selected_branch}」：{row['車號']}（取單時間：{now_str}）")
                 st.rerun()
 
 # ==================== 分頁二：我的案件（排除「已處理」） ====================
@@ -103,7 +96,8 @@ with tab2:
     else:
         for _, row in my_df.iterrows():
             r = int(row["row_idx"])
-            with st.expander(f"【{row['目前進度']}】 {row['來源分店']} ｜ 車號：{row['車號']} ｜ 單號：{row['單號']}", expanded=True):
+            pickup_time = row["左營取單時間"] if row["左營取單時間"] else "尚未記錄"
+            with st.expander(f"【{row['目前進度']}】 {row['來源分店']} ｜ 車號：{row['車號']} ｜ 單號：{row['單號']}（左營取單：{pickup_time}）", expanded=True):
                 col_a, col_b, col_c = st.columns(3)
                 
                 # 1. 是否收到實體紅單
@@ -111,7 +105,7 @@ with tab2:
                 curr_red = row["是否收到紅單"] if row["是否收到紅單"] in red_ticket_opts else "未收到"
                 new_red = col_a.selectbox("是否收到紅單", red_ticket_opts, index=red_ticket_opts.index(curr_red), key=f"red_{r}")
                 
-                # 2. 目前進度（含「已處理」）
+                # 2. 目前進度（含「待左營寄出」、「已寄出板橋」、「已處理」）
                 curr_status = row["目前進度"] if row["目前進度"] in STATUS_OPTS else "處理中"
                 new_status = col_b.selectbox("目前進度", STATUS_OPTS, index=STATUS_OPTS.index(curr_status), key=f"status_{r}")
                 
@@ -119,6 +113,18 @@ with tab2:
                 transfer_opts = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
                 curr_transfer = row["是否需轉責"] if row["是否需轉責"] in transfer_opts else ""
                 new_transfer = col_c.selectbox("是否需要轉責", transfer_opts, index=transfer_opts.index(curr_transfer), key=f"trans_{r}")
+
+                # 寄出備註（特別用於左營寄出板橋紅單時記錄）
+                st.markdown("##### 📦 寄出備註（左營寄出板橋紅單 / 寄件單號紀錄）")
+                m1, m2 = st.columns([3, 1.2])
+                mail_note = m1.text_input(
+                    "寄出備註",
+                    value=str(row["寄出備註"]),
+                    placeholder="例如：12/19 郵局掛號寄板橋，單號 1234567890",
+                    key=f"mail_note_{r}"
+                )
+                mail_time_display = str(row["寄出時間"]) if row["寄出時間"] else "尚未記錄"
+                m2.text_input("寄出時間", value=mail_time_display, disabled=True, key=f"mail_time_show_{r}")
 
                 # 當選擇「需要轉責」時，展開客人資料輸入框
                 driver_name = row["駕駛人姓名"]
@@ -145,6 +151,10 @@ with tab2:
                     sheet.update_cell(r, 11, new_transfer)
                     sheet.update_cell(r, 12, driver_name)
                     sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")
+                    sheet.update_cell(r, 15, mail_note)  # O欄：寄出備註
+                    # 如果進度改成「已寄出板橋」且原本還沒有寄出時間，自動幫你壓上當下時間
+                    if new_status == "已寄出板橋" and not row["寄出時間"]:
+                        sheet.update_cell(r, 16, datetime.now().strftime("%Y-%m-%d %H:%M"))  # P欄：寄出時間
                     st.success("已更新至 Google 試算表！")
                     st.rerun()
 
