@@ -108,7 +108,8 @@ def handle_image_message(event):
       "violation_time": "違規日期與時間",
       "location": "違規地點",
       "due_date": "應到案日期（請務必換算成西元 YYYY-MM-DD 格式，例如民國115年12月31日請回傳 2026-12-31）",
-      "owner_name": "車主名稱／被通知人／受處分人／公司名稱。請優先比對以下名單：赫茲租賃有限公司、赫茲國際有限公司、赫日國際有限公司、尚鼎租賃有限公司、地然懺路有限公司、尚允租賃有限公司、尚御租賃有限公司"
+      "owner_name": "車主名稱／被通知人／受處分人／公司名稱。請優先比對以下名單：赫茲租賃有限公司、赫茲國際有限公司、赫日國際有限公司、尚鼎租賃有限公司、地然懺路有限公司、尚允租賃有限公司、尚御租賃有限公司",
+      "fine_amount": "罰鍰金額（純數字，不含 NT$ 或逗號，例如 1200；若紅單有多個金額請抓取『應繳金額』或『罰鍰金額』的純數字）"
     }
     """
     response = gemini_client.models.generate_content(
@@ -147,6 +148,7 @@ def handle_image_message(event):
     case_id = f"T{now.strftime('%Y%m%d%H%M%S')}"
     receive_time = now.strftime("%Y-%m-%d %H:%M")
     due_date = str(data.get("due_date", "")).strip()
+    fine_amount = str(data.get("fine_amount", "")).replace(",", "").replace("NT$", "").strip()
 
     row = [
         case_id,                        # A: 案件編號
@@ -167,7 +169,8 @@ def handle_image_message(event):
         "",                             # P: 寄出時間
         due_date,                       # Q: 到案日（AI 自動辨識）
         owner_name,                     # R: 車主名稱（AI 自動辨識）
-        owner_tax_id                    # S: 車主統編（自動配對）
+        owner_tax_id,                   # S: 車主統編（自動配對）
+        fine_amount                     # T: 罰單金額（AI 自動辨識）
     ]
     sheet.append_row(row)
 
@@ -181,6 +184,7 @@ def handle_image_message(event):
         f"車號：{data.get('plate_number', '未辨識')}\n"
         f"單號：{data.get('ticket_no', '未辨識')}\n"
         f"到案日：{due_date if due_date else '未辨識'}\n"
+        f"金額：{fine_amount if fine_amount else '未辨識'}\n"
         f"狀態：待專員領單"
     )
     with ApiClient(configuration) as api_client:
