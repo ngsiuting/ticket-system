@@ -226,6 +226,13 @@ def render_case_card(row, sheet, section_prefix):
             curr_comp = str(row.get("車主名稱", "")).strip()
             curr_tax = str(row.get("車主統編", "")).strip()
 
+            # 若試算表 S 欄（車主統編）是空的，但 R 欄有公司名稱，自動從對照表補齊統編
+            if not curr_tax and curr_comp:
+                for comp_name, tax_id in COMPANY_TAX_IDS.items():
+                    if comp_name and (comp_name in curr_comp or comp_name[:4] in curr_comp):
+                        curr_tax = tax_id
+                        break
+
             owner_name = o1.text_input(
                 "原被通知人姓名/公司名稱（AI自動帶入，可微調）",
                 value=curr_comp,
