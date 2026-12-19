@@ -108,7 +108,7 @@ def handle_image_message(event):
       "violation_time": "違規日期與時間",
       "location": "違規地點",
       "due_date": "應到案日期（請務必換算成西元 YYYY-MM-DD 格式，例如民國115年12月31日請回傳 2026-12-31）",
-      "owner_name": "車主名稱（被通知人/受處分人/公司名稱，例如：赫茲租賃有限公司）"
+      "owner_name": "車主名稱／被通知人／受處分人／公司名稱。請優先比對以下名單：赫茲租賃有限公司、赫茲國際有限公司、赫日國際有限公司、尚鼎租賃有限公司、地然懺路有限公司、尚允租賃有限公司、尚御租賃有限公司"
     }
     """
     response = gemini_client.models.generate_content(
