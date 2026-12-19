@@ -1,0 +1,160 @@
+import streamlit as st
+import pandas as pd
+import gspread
+from google.oauth2.service_account import Credentials
+from datetime import datetime
+import os
+from docxtpl import DocxTemplate
+from docx2pdf import convert
+
+st.set_page_config(page_title="罰單轉責派工系統", layout="wide")
+
+GOOGLE_SHEET_NAME = "罰單轉責管理總表"
+
+@st.cache_resource
+def get_sheet():
+    scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+    creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
+    client = gspread.authorize(creds)
+    return client.open(GOOGLE_SHEET_NAME).sheet1
+
+def load_data():
+    sheet = get_sheet()
+    records = sheet.get_all_records()
+    df = pd.DataFrame(records)
+    if not df.empty:
+        # 記住 Google Sheet 原本的列號（第 1 列是標題，資料從第 2 列開始）
+        df["row_idx"] = df.index + 2
+    return df
+
+# 側邊欄：專員身分切換
+st.sidebar.title("👤 專員登入")
+agent_name = st.sidebar.text_input("請輸入你的名字（用於領單）", value="王專員")
+if st.sidebar.button("🔄 重新整理最新資料"):
+    st.rerun()
+
+st.title("🚗 多分店罰單轉責派工與追蹤系統")
+
+df = load_data()
+if df.empty:
+    st.info("目前尚無任何罰單資料，請先在 LINE 群組上傳罰單照片。")
+    st.stop()
+
+sheet = get_sheet()
+
+# 三大分頁
+tab1, tab2, tab3 = st.tabs(["🟡 待領單區", "🔵 我的案件（處理與轉責）", "📊 全公司總表查詢"])
+
+# ==================== 分頁一：待領單區 ====================
+with tab1:
+    pending_df = df[df["負責專員"] == ""]
+    branches = ["全部"] + sorted(pending_df["來源分店"].unique().tolist())
+    sel_branch = st.selectbox("依分店篩選", branches)
+    
+    if sel_branch != "全部":
+        pending_df = pending_df[pending_df["來源分店"] == sel_branch]
+
+    st.write(f"目前共有 **{len(pending_df)}** 張待領罰單")
+    for _, row in pending_df.iterrows():
+        with st.container(border=True):
+            c1, c2, c3, c4 = st.columns([2, 2, 3, 1.5])
+            c1.markdown(f"**{row['來源分店']}**\n\n單號：`{row['單號']}`")
+            c2.markdown(f"**車號：`{row['車號']}`**\n\n{row['違規時間']}")
+            c3.markdown(f"地點：{row['違規地點']}\n\n收單時間：{row['收單時間']}")
+            if c4.button("🙋‍♂️ 我要領單", key=f"claim_{row['案件編號']}", type="primary"):
+                r = int(row["row_idx"])
+                sheet.update_cell(r, 8, agent_name)   # H欄：負責專員
+                sheet.update_cell(r, 10, "處理中")     # J欄：目前進度
+                st.success(f"已領單：{row['車號']}")
+                st.rerun()
+
+# ==================== 分頁二：我的案件 ====================
+with tab2:
+    my_df = df[df["負責專員"] == agent_name]
+    if my_df.empty:
+        st.info("你目前沒有已領取的案件，請先至「待領單區」領單。")
+    else:
+        for _, row in my_df.iterrows():
+            r = int(row["row_idx"])
+            with st.expander(f"【{row['目前進度']}】 {row['來源分店']} ｜ 車號：{row['車號']} ｜ 單號：{row['單號']}", expanded=True):
+                col_a, col_b, col_c = st.columns(3)
+                
+                # 1. 是否收到實體紅單
+                red_ticket_opts = ["未收到", "已收到實體紅單", "電子通知單"]
+                curr_red = row["是否收到紅單"] if row["是否收到紅單"] in red_ticket_opts else "未收到"
+                new_red = col_a.selectbox("是否收到紅單", red_ticket_opts, index=red_ticket_opts.index(curr_red), key=f"red_{r}")
+                
+                # 2. 目前進度
+                status_opts = ["處理中", "待客人補件", "已印轉責單待寄", "已寄監理站", "已結案"]
+                curr_status = row["目前進度"] if row["目前進度"] in status_opts else "處理中"
+                new_status = col_b.selectbox("目前進度", status_opts, index=status_opts.index(curr_status), key=f"status_{r}")
+                
+                # 3. 是否需要轉責
+                transfer_opts = ["", "是（需轉責給客人）", "否（不需轉責/公司處理）"]
+                curr_transfer = row["是否需轉責"] if row["是否需轉責"] in transfer_opts else ""
+                new_transfer = col_c.selectbox("是否需要轉責", transfer_opts, index=transfer_opts.index(curr_transfer), key=f"trans_{r}")
+
+                # 當選擇「需要轉責」時，展開客人資料輸入框
+                driver_name = row["駕駛人姓名"]
+                driver_id = ""
+                driver_phone = ""
+                owner_name = ""
+                owner_id = ""
+
+                if new_transfer == "是（需轉責給客人）":
+                    st.markdown("##### 📝 填寫歸責駕駛人（客人）資料")
+                    d1, d2, d3 = st.columns(3)
+                    driver_name = d1.text_input("駕駛人姓名", value=str(row["駕駛人姓名"]), key=f"dname_{r}")
+                    driver_id = d2.text_input("駕駛人身分(居留)證字號/護照", value="", key=f"did_{r}")
+                    driver_phone = d3.text_input("駕駛人電話", value="", key=f"dphone_{r}")
+
+                    o1, o2 = st.columns(2)
+                    owner_name = o1.text_input("原被通知人姓名/公司名稱（選填）", value="", key=f"oname_{r}")
+                    owner_id = o2.text_input("原被通知人統編/證號（選填）", value="", key=f"oid_{r}")
+
+                btn1, btn2 = st.columns([1, 2])
+                if btn1.button("💾 儲存進度與資料", key=f"save_{r}"):
+                    sheet.update_cell(r, 9, new_red)
+                    sheet.update_cell(r, 10, new_status)
+                    sheet.update_cell(r, 11, new_transfer)
+                    sheet.update_cell(r, 12, driver_name)
+                    sheet.update_cell(r, 13, f"{driver_id} / {driver_phone}")
+                    st.success("已更新至 Google 試算表！")
+
+                if new_transfer == "是（需轉責給客人）":
+                    if btn2.button("📄 生成歸責實際駕駛人申請書 PDF", key=f"pdf_{r}", type="primary"):
+                        if not os.path.exists("template.docx"):
+                            st.error("找不到 template.docx 範本檔！")
+                        else:
+                            now = datetime.now()
+                            apply_date = f"{now.year - 1911} 年 {now.month} 月 {now.day} 日"
+                            doc = DocxTemplate("template.docx")
+                            doc.render({
+                                "apply_date": apply_date,
+                                "plate_no": str(row["車號"]),
+                                "ticket_no": str(row["單號"]),
+                                "owner_name": owner_name,
+                                "owner_id": owner_id,
+                                "owner_phone": "07-345-7900",
+                                "driver_name": driver_name,
+                                "driver_id": driver_id,
+                                "driver_phone": driver_phone,
+                            })
+                            tmp_docx = f"temp_{row['案件編號']}.docx"
+                            tmp_pdf = f"歸責申請書_{row['車號']}_{driver_name}.pdf"
+                            doc.save(tmp_docx)
+                            convert(tmp_docx, tmp_pdf)
+                            with open(tmp_pdf, "rb") as f:
+                                st.download_button(
+                                    label=f"⬇️ 點擊下載 {tmp_pdf}",
+                                    data=f.read(),
+                                    file_name=tmp_pdf,
+                                    mime="application/pdf",
+                                    key=f"dl_{r}"
+                                )
+                            os.remove(tmp_docx)
+                            os.remove(tmp_pdf)
+
+# ==================== 分頁三：總表查詢 ====================
+with tab3:
+    st.dataframe(df.drop(columns=["row_idx"]), use_container_width=True)

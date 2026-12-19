@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+line-bot-sdk
+google-genai
+pillow
+gspread
+google-auth
+streamlit
+pandas
+docxtpl
+docx2pdf
+python-dotenv

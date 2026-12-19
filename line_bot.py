@@ -1,0 +1,129 @@
+import os
+import io
+import json
+from datetime import datetime
+from fastapi import FastAPI, Request, HTTPException
+from PIL import Image
+import gspread
+from google.oauth2.service_account import Credentials
+from google import genai
+from google.genai import types
+
+from linebot.v3 import WebhookHandler
+from linebot.v3.exceptions import InvalidSignatureError
+from linebot.v3.messaging import (
+    Configuration,
+    ApiClient,
+    MessagingApi,
+    MessagingApiBlob,
+    ReplyMessageRequest,
+    TextMessage
+)
+from linebot.v3.webhooks import MessageEvent, ImageMessageContent
+
+# ===== 設定區（請填入你的金鑰）=====
+LINE_CHANNEL_ACCESS_TOKEN = "你的_LINE_CHANNEL_ACCESS_TOKEN"
+LINE_CHANNEL_SECRET = "你的_LINE_CHANNEL_SECRET"
+GEMINI_API_KEY = "你的_GEMINI_API_KEY"
+GOOGLE_SHEET_NAME = "罰單轉責管理總表"
+# =================================
+
+app = FastAPI()
+configuration = Configuration(access_token=LINE_CHANNEL_ACCESS_TOKEN)
+handler = WebhookHandler(LINE_CHANNEL_SECRET)
+gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+
+# 連線 Google Sheets
+scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+creds = Credentials.from_service_account_file("credentials.json", scopes=scopes)
+gs_client = gspread.authorize(creds)
+sheet = gs_client.open(GOOGLE_SHEET_NAME).sheet1
+
+def get_group_name(source):
+    """取得傳送照片的群組名稱（當作分店名稱）"""
+    if source.type == "group":
+        try:
+            with ApiClient(configuration) as api_client:
+                line_bot_api = MessagingApi(api_client)
+                summary = line_bot_api.get_group_summary(source.group_id)
+                return summary.group_name
+        except Exception:
+            return f"群組_{source.group_id[-6:]}"
+    return "個人私訊"
+
+@app.post("/callback")
+async def callback(request: Request):
+    signature = request.headers.get("X-Line-Signature", "")
+    body = await request.body()
+    try:
+        handler.handle(body.decode("utf-8"), signature)
+    except InvalidSignatureError:
+        raise HTTPException(status_code=400, detail="Invalid signature")
+    return "OK"
+
+@handler.add(MessageEvent, message=ImageMessageContent)
+def handle_image_message(event):
+    message_id = event.message.id
+    branch_name = get_group_name(event.source)
+
+    # 1. 從 LINE 下載罰單照片
+    with ApiClient(configuration) as api_client:
+        blob_api = MessagingApiBlob(api_client)
+        image_bytes = blob_api.get_message_content(message_id)
+    
+    image = Image.open(io.BytesIO(image_bytes))
+
+    # 2. 交給 Gemini 辨識罰單
+    prompt = """
+    請辨識這張台灣交通違規舉發通知單（罰單），並以 JSON 格式回傳以下欄位，找不到請填空字串：
+    - plate_number (車號，如 ABC-1234)
+    - ticket_no (舉發單號，英數字組合)
+    - violation_time (違規日期與時間)
+    - location (違規地點)
+    """
+    response = gemini_client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=[image, prompt],
+        config=types.GenerateContentConfig(response_mime_type="application/json")
+    )
+    data = json.loads(response.text)
+
+    # 3. 寫入 Google 試算表
+    now = datetime.now()
+    case_id = f"T{now.strftime('%Y%m%d%H%M%S')}"
+    receive_time = now.strftime("%Y-%m-%d %H:%M")
+
+    row = [
+        case_id,
+        receive_time,
+        branch_name,
+        data.get("plate_number", ""),
+        data.get("ticket_no", ""),
+        data.get("violation_time", ""),
+        data.get("location", ""),
+        "",              # 負責專員（空白＝待領單）
+        "未收到",         # 是否收到紅單
+        "待領單",         # 目前進度
+        "",              # 是否需轉責
+        "",              # 駕駛人姓名
+        ""               # 駕駛人證號與電話
+    ]
+    sheet.append_row(row)
+
+    # 4. 在 LINE 群組回覆確認訊息
+    reply_text = (
+        f"✅ 罰單已自動建檔！\n"
+        f"案件編號：{case_id}\n"
+        f"來源分店：{branch_name}\n"
+        f"車號：{data.get('plate_number', '未辨識')}\n"
+        f"單號：{data.get('ticket_no', '未辨識')}\n"
+        f"狀態：待專員領單"
+    )
+    with ApiClient(configuration) as api_client:
+        line_bot_api = MessagingApi(api_client)
+        line_bot_api.reply_message_with_http_info(
+            ReplyMessageRequest(
+                reply_token=event.reply_token,
+                messages=[TextMessage(text=reply_text)]
+            )
+        )
